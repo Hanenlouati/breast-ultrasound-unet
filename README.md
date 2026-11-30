@@ -2,7 +2,7 @@
 
 A U-Net that outlines breast tumors in ultrasound images, trained on the public **BUS-BRA** dataset and served as a web app.
 
-**Live demo:** _add your Hugging Face Space link here_
+**▶ Live demo: [huggingface.co/spaces/hanenlouati/breast-ultrasound-unet](https://huggingface.co/spaces/hanenlouati/breast-ultrasound-unet)**: runs entirely in your browser (ONNX Runtime Web), so images never leave your device.
 
 ![Example predictions](reports/examples.png)
 
@@ -35,10 +35,14 @@ Training stopped early at epoch 32 (best validation Dice 0.87); the small gap be
 3. **Model**: U-Net (encoder → bottleneck → decoder with skip connections), batch normalization, dropout, one sigmoid output channel (tumor probability per pixel).
 4. **Loss**: binary cross-entropy + Dice loss. **Augmentation**: horizontal flips, brightness and contrast.
 5. **Training**: Adam, learning-rate reduction on plateau, early stopping on validation Dice; the best checkpoint is kept.
-6. **App**: Gradio interface: upload an image, adjust the threshold, see the predicted region overlaid in red. Packaged with Docker.
+6. **Serving**, two versions:
+   - **In-browser (live demo)**: the model is exported to ONNX (8.6 MB, outputs identical to Keras within 1e-6) and runs client-side with ONNX Runtime Web in a static page. No server, no cold starts, free hosting, and patient images never leave the device.
+   - **Server (Gradio + Docker)**: a Python app (`app.py`) packaged in a Docker image, for hosting on any container platform.
 
 ```
-├── app.py                 # Gradio web app
+├── app.py                 # Gradio web app (server version)
+├── web/                   # static in-browser demo (index.html + ONNX model)
+├── export_onnx.py         # Keras → ONNX conversion + equivalence check
 ├── train.py               # training + test evaluation + figures
 ├── src/busbra/
 │   ├── config.py          # shared settings (image size)
@@ -78,21 +82,17 @@ docker build -t busbra-unet .
 docker run -p 7860:7860 busbra-unet
 ```
 
-## Deploy on Hugging Face Spaces (free)
+In-browser version (no Python needed to run it):
 
-1. Create a new Space → SDK **Docker**. Spaces store files over 10 MB with Git LFS, so track the model first: `git lfs install && git lfs track "*.keras"`.
-2. Push this repository to the Space (the `Dockerfile` already uses port 7860 and a non-root user, as Spaces requires). Add this header at the top of the Space's `README.md`:
-
-```yaml
----
-title: Breast Ultrasound Tumor Segmentation
-emoji: 🩺
-colorFrom: red
-colorTo: gray
-sdk: docker
-app_port: 7860
----
+```bash
+.venv/bin/python export_onnx.py              # needs: tf2onnx onnx==1.17.0 onnxruntime
+cd web && python -m http.server 8000         # → http://localhost:8000
 ```
+
+## Deployment
+
+- **Live demo**: the `web/` folder is deployed as a free **static** Hugging Face Space (`sdk: static`). Hugging Face's free tier only hosts static Spaces, which is why the model runs in the browser.
+- **Docker**: the `Dockerfile` (port 7860, non-root user) runs the Gradio app on any container host (Hugging Face Docker Spaces with PRO, Cloud Run, Fly.io, etc.).
 
 ## Limitations and next steps
 

@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breast Ultrasound Tumor Segmentation</title>
+<meta name="description" content="U-Net that outlines breast tumors in ultrasound images. Runs entirely in your browser.">
+<style>
+  :root {
+    --bg: #f7f7f8; --card: #ffffff; --text: #1d1d1f; --muted: #5f6368; --border: #e2e3e6;
+    --accent: #d9363e; --accent-text: #ffffff; --warn-bg: #fff4e5; --warn-text: #7a4a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416; --card: #1e1f22; --text: #ececee; --muted: #a2a5ab; --border: #2f3136;
+      --accent: #ff5a61; --accent-text: #141416; --warn-bg: #3a2a10; --warn-text: #ffd18a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 12px; }
+  .warn { background: var(--warn-bg); color: var(--warn-text); border-radius: 8px; padding: 8px 12px; font-size: .9rem; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  .card h2 { font-size: 1rem; margin: 0 0 10px; }
+  .drop { border: 2px dashed var(--border); border-radius: 10px; min-height: 220px; display: flex;
+          align-items: center; justify-content: center; text-align: center; cursor: pointer; color: var(--muted); padding: 12px; }
+  .drop.over { border-color: var(--accent); }
+  canvas { max-width: 100%; height: auto; display: block; border-radius: 8px; margin: 0 auto; }
+  .row { display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+  input[type=range] { flex: 1; min-width: 140px; accent-color: var(--accent); }
+  .examples { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+  .examples img { width: 84px; height: 84px; object-fit: cover; border-radius: 8px; cursor: pointer; border: 2px solid transparent; }
+  .examples img:hover, .examples img:focus { border-color: var(--accent); outline: none; }
+  #status { color: var(--muted); font-size: .95rem; min-height: 1.5em; margin-top: 10px; }
+  #result { font-weight: 600; margin-top: 10px; }
+  .muted { color: var(--muted); font-size: .9rem; }
+  a { color: var(--accent); }
+  footer { margin-top: 28px; font-size: .85rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Breast Ultrasound Tumor Segmentation</h1>
+  <p class="lead">A U-Net outlines the tumor in a breast ultrasound image. Test Dice <strong>0.87</strong> on 160 patients it never saw.
+    The model runs <strong>in your browser</strong>: images are never uploaded.</p>
+  <div class="warn">Research demo only, not a medical device. Do not use for diagnosis.</div>
+
+  <div class="grid">
+    <section class="card">
+      <h2>1. Choose an image</h2>
+      <label class="drop" id="drop" tabindex="0">
+        <span id="dropText">Drop an ultrasound image here, or click to choose a file</span>
+        <input type="file" id="file" accept="image/*" hidden>
+      </label>
+      <p class="muted" style="margin:12px 0 0">Or try a test image (BUS-BRA, CC BY 4.0):</p>
+      <div class="examples">
+        <img src="examples/bus_0573-l.png" alt="Example 1" tabindex="0">
+        <img src="examples/bus_0591-l.png" alt="Example 2" tabindex="0">
+        <img src="examples/bus_0944-r.png" alt="Example 3" tabindex="0">
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>2. Prediction <span class="muted">(tumor in red)</span></h2>
+      <canvas id="out" width="400" height="300" aria-label="Prediction"></canvas>
+      <div class="row">
+        <label for="thr">Threshold</label>
+        <input type="range" id="thr" min="0.1" max="0.9" step="0.05" value="0.5">
+        <span id="thrVal">0.50</span>
+      </div>
+      <div id="result"></div>
+      <div id="status">Loading model…</div>
+    </section>
+  </div>
+
+  <footer>
+    U-Net (Ronneberger et al., 2015) trained on BUS-BRA (Gómez-Flores et al., <em>Medical Physics</em> 2024, CC BY 4.0), served with ONNX Runtime Web.
+    Code, training and evaluation: <a href="https://github.com/Hanenlouati/breast-ultrasound-unet">github.com/Hanenlouati/breast-ultrasound-unet</a>
+  </footer>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script>
+const SIZE = 128;
+ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+ort.env.wasm.numThreads = 1;  // static hosting has no cross-origin isolation, so no threads
+
+const statusEl = document.getElementById("status");
+const resultEl = document.getElementById("result");
+const out = document.getElementById("out");
+const thr = document.getElementById("thr");
+const thrVal = document.getElementById("thrVal");
+let session = null, current = null;  // current = {img, prob (Float32Array SIZE*SIZE)}
+
+ort.InferenceSession.create("unet_busbra.onnx").then(s => {
+  session = s;
+  statusEl.textContent = "Model ready. Choose an image.";
+}).catch(e => { statusEl.textContent = "Could not load the model: " + e.message; });
+
+// Same preprocessing as training: grayscale (ITU-R 601 luma), resize to 128x128, scale to [0, 1].
+function toInput(img) {
+  const c = document.createElement("canvas");
+  c.width = c.height = SIZE;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, SIZE, SIZE);
+  const px = ctx.getImageData(0, 0, SIZE, SIZE).data;
+  const x = new Float32Array(SIZE * SIZE);
+  for (let i = 0; i < x.length; i++) {
+    x[i] = Math.round(0.299 * px[4*i] + 0.587 * px[4*i+1] + 0.114 * px[4*i+2]) / 255;
+  }
+  return x;
+}
+
+async function run(img) {
+  if (!session) { statusEl.textContent = "Model still loading…"; return; }
+  statusEl.textContent = "Segmenting…";
+  const t0 = performance.now();
+  const input = new ort.Tensor("float32", toInput(img), [1, SIZE, SIZE, 1]);
+  const res = await session.run({ [session.inputNames[0]]: input });
+  const prob = res[session.outputNames[0]].data;
+  current = { img, prob };
+  draw();
+  statusEl.textContent = `Done in ${Math.round(performance.now() - t0)} ms, on your device.`;
+}
+
+function draw() {
+  if (!current) return;
+  const { img, prob } = current;
+  const t = parseFloat(thr.value);
+  const w = img.naturalWidth, h = img.naturalHeight;
+  out.width = w; out.height = h;
+  const ctx = out.getContext("2d");
+  ctx.filter = "grayscale(1)";
+  ctx.drawImage(img, 0, 0, w, h);
+  ctx.filter = "none";
+
+  // Upscale the 128x128 probability map to the image size (bilinear), then threshold.
+  const pc = document.createElement("canvas");
+  pc.width = pc.height = SIZE;
+  const pctx = pc.getContext("2d");
+  const pd = pctx.createImageData(SIZE, SIZE);
+  for (let i = 0; i < prob.length; i++) { const v = Math.round(prob[i] * 255); pd.data.set([v, v, v, 255], 4*i); }
+  pctx.putImageData(pd, 0, 0);
+  const big = document.createElement("canvas");
+  big.width = w; big.height = h;
+  const bctx = big.getContext("2d", { willReadFrequently: true });
+  bctx.imageSmoothingEnabled = true;
+  bctx.drawImage(pc, 0, 0, w, h);
+  const P = bctx.getImageData(0, 0, w, h).data;
+
+  const base = ctx.getImageData(0, 0, w, h);
+  const B = base.data;
+  let n = 0, conf = 0;
+  for (let i = 0; i < w * h; i++) {
+    const p = P[4*i] / 255;
+    if (p >= t) {
+      n++; conf += p;
+      B[4*i]   = 0.55 * B[4*i]   + 0.45 * 255;
+      B[4*i+1] = 0.55 * B[4*i+1] + 0.45 * 60;
+      B[4*i+2] = 0.55 * B[4*i+2] + 0.45 * 60;
+    }
+  }
+  ctx.putImageData(base, 0, 0);
+  resultEl.textContent = n
+    ? `Predicted region covers ${(100 * n / (w * h)).toFixed(1)}% of the image (mean confidence ${(conf / n).toFixed(2)}).`
+    : "No region above the threshold. Try lowering it.";
+}
+
+function loadFromURL(url) {
+  const img = new Image();
+  img.onload = () => run(img);
+  img.onerror = () => { statusEl.textContent = "Could not read that image."; };
+  img.src = url;
+}
+
+document.getElementById("file").addEventListener("change", e => {
+  const f = e.target.files[0];
+  if (f) loadFromURL(URL.createObjectURL(f));
+});
+const drop = document.getElementById("drop");
+drop.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") document.getElementById("file").click(); });
+["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => { const f = e.dataTransfer.files[0]; if (f) loadFromURL(URL.createObjectURL(f)); });
+document.querySelectorAll(".examples img").forEach(el => {
+  const go = () => loadFromURL(el.src);
+  el.addEventListener("click", go);
+  el.addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+});
+thr.addEventListener("input", () => { thrVal.textContent = parseFloat(thr.value).toFixed(2); draw(); });
+</script>
+</body>
+</html>
