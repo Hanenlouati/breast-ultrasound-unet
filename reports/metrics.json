@@ -1,0 +1,19 @@
+{
+  "test_images": 282,
+  "test_patients": 160,
+  "dice_mean": 0.8728303735955009,
+  "dice_median": 0.9212643486199716,
+  "iou_mean": 0.7986159213529532,
+  "by_pathology": {
+    "benign": {
+      "n": 194,
+      "dice_mean": 0.8858167022864395
+    },
+    "malignant": {
+      "n": 88,
+      "dice_mean": 0.8442014217086591
+    }
+  },
+  "epochs_trained": 32,
+  "img_size": 128
+}

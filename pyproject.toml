@@ -1,0 +1,15 @@
+[project]
+name = "busbra-unet"
+version = "0.1.0"
+description = "Breast tumor segmentation in ultrasound images with a U-Net (BUS-BRA dataset)"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "tensorflow==2.18.0",
+    "numpy<2.1",
+    "pillow",
+    "pandas",
+    "scikit-learn",
+    "matplotlib",
+    "gradio==5.9.1",
+    "pydantic==2.10.6",  # gradio 5.9 breaks with pydantic >= 2.11
+]

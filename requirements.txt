@@ -1,0 +1,8 @@
+# Runtime dependencies for the web app (Docker / Hugging Face Spaces).
+# Training dependencies are in pyproject.toml.
+tensorflow-cpu==2.18.0; platform_machine == "x86_64"   # Hugging Face Spaces, most servers
+tensorflow==2.18.0; platform_machine == "aarch64"      # ARM machines (e.g., Docker on Apple Silicon)
+numpy<2.1
+pillow
+gradio==5.9.1
+pydantic==2.10.6  # gradio 5.9 breaks with pydantic >= 2.11
