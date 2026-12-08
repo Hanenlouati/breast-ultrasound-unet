@@ -1,0 +1,61 @@
+# CI: on every push and pull request, install the project and run the tests.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true          # download the real model files for the ONNX test
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          pip install "tensorflow-cpu==2.18.0" "numpy<2.1" pillow pandas scikit-learn pytest onnxruntime
+
+      - name: Run tests
+        run: pytest -v
+
+  # CD: when tests pass on main, publish the in-browser demo (web/) to the Hugging Face Space.
+  # Needs a repository secret HF_TOKEN (Hugging Face token with write access); skipped without it.
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Check for token
+        id: token
+        run: echo "present=${{ env.HF_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload web/ to the Space
+        if: steps.token.outputs.present == 'true'
+        run: |
+          pip install huggingface_hub
+          python - <<'EOF'
+          from huggingface_hub import upload_folder
+          upload_folder(
+              repo_id="hanenlouati/breast-ultrasound-unet",
+              repo_type="space",
+              folder_path="web",
+              commit_message="Deploy from GitHub Actions",
+          )
+          EOF
+
+      - name: Skipped (no token)
+        if: steps.token.outputs.present != 'true'
+        run: echo "HF_TOKEN secret not set; skipping deployment."

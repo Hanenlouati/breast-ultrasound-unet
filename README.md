@@ -1,5 +1,7 @@
 # Breast Ultrasound Tumor Segmentation with U-Net
 
+[![CI](https://github.com/Hanenlouati/breast-ultrasound-unet/actions/workflows/ci.yml/badge.svg)](https://github.com/Hanenlouati/breast-ultrasound-unet/actions/workflows/ci.yml)
+
 A U-Net that outlines breast tumors in ultrasound images, trained on the public **BUS-BRA** dataset and served as a web app.
 
 **▶ Live demo: [huggingface.co/spaces/hanenlouati/breast-ultrasound-unet](https://huggingface.co/spaces/hanenlouati/breast-ultrasound-unet)**: runs entirely in your browser (ONNX Runtime Web), so images never leave your device.
@@ -49,11 +51,14 @@ Training stopped early at epoch 32 (best validation Dice 0.87); the small gap be
 │   ├── data.py            # loading, resizing, patient-level split
 │   ├── model.py           # U-Net
 │   ├── metrics.py         # Dice / IoU, BCE + Dice loss
-│   └── inference.py       # predict on one image, overlay
+│   ├── inference.py       # predict on one image, overlay
+│   └── tracking.py        # MLflow experiment tracking
+├── tests/                 # pytest: metrics, split, model, ONNX
+├── .github/workflows/     # CI/CD (tests + deploy to Hugging Face)
 ├── models/                # trained model (unet_busbra.keras)
 ├── reports/               # metrics.json, history.png, examples.png
 ├── examples/              # sample test images for the demo
-├── scripts/download_data.sh
+├── scripts/               # download_data.sh, log_existing_run.py
 ├── Dockerfile
 └── requirements.txt       # app dependencies (training deps in pyproject.toml)
 ```
@@ -89,9 +94,21 @@ In-browser version (no Python needed to run it):
 cd web && python -m http.server 8000         # → http://localhost:8000
 ```
 
+## Tests, CI/CD and experiment tracking
+
+- **Tests** (`tests/`, `pytest`): Dice/IoU follow their definitions, the patient-level split never puts one patient in two splits, the U-Net and inference helpers return the right shapes, and the ONNX model gives the same output as the Keras model.
+- **CI/CD** (`.github/workflows/ci.yml`, GitHub Actions): every push installs the project on a fresh machine and runs the tests. When they pass on `main`, the `web/` demo is published to the Hugging Face Space automatically (needs an `HF_TOKEN` repository secret).
+- **Experiment tracking** (MLflow): `python train.py --track` logs each run's settings, per-epoch curves, test scores and figures. The existing run can be imported without retraining with `python scripts/log_existing_run.py`; compare runs with `mlflow ui`.
+
+```bash
+uv pip install --python .venv/bin/python pytest onnxruntime mlflow
+.venv/bin/python -m pytest          # 14 tests
+.venv/bin/mlflow ui                 # → http://localhost:5000
+```
+
 ## Deployment
 
-- **Live demo**: the `web/` folder is deployed as a free **static** Hugging Face Space (`sdk: static`). Hugging Face's free tier only hosts static Spaces, which is why the model runs in the browser.
+- **Live demo**: the `web/` folder is deployed as a free **static** Hugging Face Space (`sdk: static`). Hugging Face's free tier only hosts static Spaces, which is why the model runs in the browser. Updates are deployed by the CI/CD workflow.
 - **Docker**: the `Dockerfile` (port 7860, non-root user) runs the Gradio app on any container host (Hugging Face Docker Spaces with PRO, Cloud Run, Fly.io, etc.).
 
 ## Limitations and next steps

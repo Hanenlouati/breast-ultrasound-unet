@@ -13,3 +13,11 @@ dependencies = [
     "gradio==5.9.1",
     "pydantic==2.10.6",  # gradio 5.9 breaks with pydantic >= 2.11
 ]
+
+[project.optional-dependencies]
+dev = ["pytest", "onnxruntime"]   # tests (CI)
+track = ["mlflow"]                # experiment tracking
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

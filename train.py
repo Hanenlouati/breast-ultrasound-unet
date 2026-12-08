@@ -72,6 +72,8 @@ def main():
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--base-filters", type=int, default=16)
     parser.add_argument("--data", default="data/raw/BUSBRA")
+    parser.add_argument("--lr", type=float, default=1e-3)
+    parser.add_argument("--track", action="store_true", help="log the run to MLflow (pip install mlflow)")
     args = parser.parse_args()
 
     tf.keras.utils.set_random_seed(42)
@@ -86,7 +88,7 @@ def main():
 
     # base_filters=16 keeps training practical on a laptop CPU (~4x cheaper than 32).
     model = build_unet(IMG_SIZE, base_filters=args.base_filters)
-    model.compile(optimizer=tf.keras.optimizers.Adam(1e-3), loss=bce_dice_loss, metrics=[dice_coef])
+    model.compile(optimizer=tf.keras.optimizers.Adam(args.lr), loss=bce_dice_loss, metrics=[dice_coef])
 
     callbacks = [
         tf.keras.callbacks.ModelCheckpoint(
@@ -126,6 +128,25 @@ def main():
     print(json.dumps(metrics, indent=2))
 
     plot_examples(x_te, y_te, preds, dice, "reports/examples.png")
+
+    if args.track:
+        from busbra.tracking import log_run
+
+        params = {
+            "epochs_max": args.epochs,
+            "batch_size": args.batch_size,
+            "base_filters": args.base_filters,
+            "learning_rate": args.lr,
+            "img_size": IMG_SIZE,
+            "loss": "bce+dice",
+            "seed": 42,
+        }
+        log_run(
+            params,
+            {k: v for k, v in history.history.items() if k != "learning_rate"},
+            metrics,
+            artifacts=["reports/metrics.json", "reports/history.png", "reports/examples.png"],
+        )
 
     # Save a few test images as examples for the web app (dataset is CC BY 4.0).
     ex_dir = Path("examples")

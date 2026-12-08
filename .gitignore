@@ -4,3 +4,8 @@ __pycache__/
 *.log
 .DS_Store
 new images/
+INTERVIEW_NOTES.md
+mlruns/
+mlartifacts/
+.pytest_cache/
+mlflow.db
