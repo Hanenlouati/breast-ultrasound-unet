@@ -30,6 +30,47 @@ The example figure shows the best, median and worst test cases. The model is ver
 
 Training stopped early at epoch 32 (best validation Dice 0.87); the small gap between training and validation Dice shows limited overfitting.
 
+## Benign vs malignant: CNN classifier
+
+A second model, a **CNN that predicts whether a tumor looks benign or malignant**. It uses the same images and the same patient-level split. Its layout copies the U-Net encoder (blocks of 2× conv 3×3 + batch norm + ReLU + max-pool, with the number of filters doubling at each block). A small classification head replaces the decoder.
+
+**Test set** (282 images, 88 malignant, used only once at the very end):
+
+| Metric | Value |
+|---|---|
+| AUC | **0.887** (95% CI 0.843–0.923, bootstrap) |
+| Sensitivity (malignant cases found) | 0.82 (72 / 88) |
+| Specificity (benign cases cleared) | 0.80 (156 / 194) |
+| Accuracy | 0.81 |
+| Decision threshold | 0.513, chosen on validation (Youden's J) |
+
+**Final architecture** (1.21 M parameters): 5 blocks with 16 → 32 → 64 → 128 → 256 filters (128×128 → 4×4), then global average pooling → dropout 0.3 → Dense 128 (ReLU) → dropout 0.3 → Dense 1 (sigmoid). The full layer table is in [`reports/classifier/summary.md`](reports/classifier/summary.md).
+
+**How it was built.** Regularization was added one step at a time, and each step was checked for over- or underfitting by comparing training and validation curves:
+
+| Step | Train AUC | Val AUC | Diagnosis → next step |
+|---|---|---|---|
+| A0: plain CNN (Flatten head, no regularization) | 1.00 | 0.73 | Strong overfitting (memorizes the training set; val loss rises after epoch 6) → add batch norm + global average pooling (4× fewer parameters) |
+| A1: + batch norm + GAP | 1.00 | 0.76 | Still overfits → add data augmentation |
+| A2: + augmentation (flip, rotate, zoom, shift, contrast) | 0.87 | 0.66* | Smaller gap, but still overfits → add dropout |
+| A3: + dropout 0.5 | 0.78 | 0.64* | Gap shrinks again (+0.14) → add L2, class weights, LR schedule and early stopping |
+| A4: + L2 1e-4, class weights, early stopping | 0.66 | 0.74 | **Now underfits** (both scores low) → give the model more capacity and tune |
+
+\*Validation AUC at the last epoch. A2 and A3 peak at about 0.82 but fluctuate a lot, because there was no learning-rate schedule yet. Train AUC is measured with augmentation and dropout active, so it understates the true training fit.
+
+A **random search** (10 configurations, chosen by validation AUC) then tuned depth (3–5 blocks), convolutions per block, dense units, dropout, L2 and learning rate. The winner was the deepest model (5 blocks, like the U-Net encoder plus bottleneck) with moderate dropout (0.3) and a lower learning rate (3e-4). Its train/val gap was only +0.06, so it neither over- nor underfits. Shallow 3-block models all underfit (val AUC ≈ 0.71).
+
+![Ablation curves](reports/classifier/ablation_curves.png)
+![ROC and confusion matrix](reports/classifier/roc_confusion.png)
+
+```bash
+.venv/bin/python scripts/train_classifier.py --stage all --trials 10   # ~3 h on a laptop CPU
+.venv/bin/python scripts/classifier_figures.py                         # figures + summary.md
+.venv/bin/python export_classifier_onnx.py                             # → web/cnn_busbra.onnx
+```
+
+The live demo runs both models in the browser: the U-Net draws the outline, and the CNN gives P(malignant) together with the threshold.
+
 ## How it works
 
 1. **Data**: 1,875 grayscale ultrasound images (1,064 patients) with expert tumor masks, resized to 128×128.
@@ -102,7 +143,7 @@ cd web && python -m http.server 8000         # → http://localhost:8000
 
 ```bash
 uv pip install --python .venv/bin/python pytest onnxruntime mlflow
-.venv/bin/python -m pytest          # 14 tests
+.venv/bin/python -m pytest          # 18 tests
 .venv/bin/mlflow ui                 # → http://localhost:5000
 ```
 

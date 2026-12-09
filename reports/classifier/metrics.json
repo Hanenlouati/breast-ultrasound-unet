@@ -1,0 +1,53 @@
+{
+ "selected_run": "S04",
+ "config": {
+  "depth": 5,
+  "base_filters": 16,
+  "convs_per_block": 2,
+  "dense_units": 128,
+  "dropout": 0.3,
+  "batchnorm": true,
+  "l2": 0.0,
+  "augment": true,
+  "gap": true,
+  "lr": 0.0003,
+  "class_weight": true,
+  "callbacks": true,
+  "epochs": 80
+ },
+ "params": 1214481,
+ "n_test_images": 282,
+ "n_test_malignant": 88,
+ "test_auc": 0.887,
+ "test_auc_95ci": [
+  0.843,
+  0.923
+ ],
+ "val_auc": 0.796,
+ "at_0.5": {
+  "threshold": 0.5,
+  "accuracy": 0.798,
+  "sensitivity": 0.818,
+  "specificity": 0.789,
+  "f1": 0.716,
+  "confusion": {
+   "tn": 153,
+   "fp": 41,
+   "fn": 16,
+   "tp": 72
+  }
+ },
+ "at_val_youden": {
+  "threshold": 0.513,
+  "accuracy": 0.809,
+  "sensitivity": 0.818,
+  "specificity": 0.804,
+  "f1": 0.727,
+  "confusion": {
+   "tn": 156,
+   "fp": 38,
+   "fn": 16,
+   "tp": 72
+  }
+ }
+}

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Breast Ultrasound Tumor Segmentation</title>
-<meta name="description" content="U-Net that outlines breast tumors in ultrasound images. Runs entirely in your browser.">
+<title>Breast Ultrasound Tumor Analysis</title>
+<meta name="description" content="A U-Net outlines breast tumors and a CNN estimates if they are benign or malignant. Runs entirely in your browser.">
 <style>
   :root {
     --bg: #f7f7f8; --card: #ffffff; --text: #1d1d1f; --muted: #5f6368; --border: #e2e3e6;
@@ -38,6 +38,11 @@
   .examples img:hover, .examples img:focus { border-color: var(--accent); outline: none; }
   #status { color: var(--muted); font-size: .95rem; min-height: 1.5em; margin-top: 10px; }
   #result { font-weight: 600; margin-top: 10px; }
+  .cls { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .bar { height: 10px; background: var(--border); border-radius: 5px; position: relative; margin: 8px 0 4px; }
+  .bar > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; background: var(--accent); }
+  .bar > i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); }
+  #clsText { font-weight: 600; }
   .muted { color: var(--muted); font-size: .9rem; }
   a { color: var(--accent); }
   footer { margin-top: 28px; font-size: .85rem; color: var(--muted); }
@@ -45,9 +50,10 @@
 </head>
 <body>
 <main>
-  <h1>Breast Ultrasound Tumor Segmentation</h1>
-  <p class="lead">A U-Net outlines the tumor in a breast ultrasound image. Test Dice <strong>0.87</strong> on 160 patients it never saw.
-    The model runs <strong>in your browser</strong>: images are never uploaded.</p>
+  <h1>Breast Ultrasound Tumor Analysis</h1>
+  <p class="lead">A U-Net outlines the tumor (test Dice <strong>0.87</strong>) and a CNN estimates whether it looks benign or malignant
+    (<span id="clsLead">test AUC loading…</span>), both on 160 patients the models never saw.
+    The models run <strong>in your browser</strong>: images are never uploaded.</p>
   <div class="warn">Research demo only, not a medical device. Do not use for diagnosis.</div>
 
   <div class="grid">
@@ -62,6 +68,7 @@
         <img src="examples/bus_0573-l.png" alt="Example 1" tabindex="0">
         <img src="examples/bus_0591-l.png" alt="Example 2" tabindex="0">
         <img src="examples/bus_0944-r.png" alt="Example 3" tabindex="0">
+        <img src="examples/bus_0059-r.png" alt="Example 4" tabindex="0">
       </div>
     </section>
 
@@ -74,12 +81,18 @@
         <span id="thrVal">0.50</span>
       </div>
       <div id="result"></div>
+      <div class="cls">
+        <h2>3. Benign or malignant? <span class="muted">(CNN classifier)</span></h2>
+        <div class="bar" aria-hidden="true"><span id="clsBar" style="width:0"></span><i id="clsThr" style="left:50%"></i></div>
+        <div id="clsText" class="muted">Waiting for an image.</div>
+        <p class="muted" style="margin:6px 0 0">Bar = estimated probability of malignancy; black line = decision threshold chosen on validation data.</p>
+      </div>
       <div id="status">Loading model…</div>
     </section>
   </div>
 
   <footer>
-    U-Net (Ronneberger et al., 2015) trained on BUS-BRA (Gómez-Flores et al., <em>Medical Physics</em> 2024, CC BY 4.0), served with ONNX Runtime Web.
+    U-Net (Ronneberger et al., 2015) and a CNN classifier trained on BUS-BRA (Gómez-Flores et al., <em>Medical Physics</em> 2024, CC BY 4.0), served with ONNX Runtime Web.
     Code, training and evaluation: <a href="https://github.com/Hanenlouati/breast-ultrasound-unet">github.com/Hanenlouati/breast-ultrasound-unet</a>
   </footer>
 </main>
@@ -96,6 +109,16 @@ const out = document.getElementById("out");
 const thr = document.getElementById("thr");
 const thrVal = document.getElementById("thrVal");
 let session = null, current = null;  // current = {img, prob (Float32Array SIZE*SIZE)}
+let cls = null, clsInfo = { threshold: 0.5 };  // CNN classifier + its threshold/test scores
+
+fetch("classifier.json").then(r => r.json()).then(info => {
+  clsInfo = info;
+  document.getElementById("clsLead").textContent =
+    `test AUC ${info.test_auc.toFixed(2)}, sensitivity ${Math.round(100 * info.sensitivity)}%, specificity ${Math.round(100 * info.specificity)}%`;
+  document.getElementById("clsThr").style.left = `${100 * info.threshold}%`;
+}).catch(() => { document.getElementById("clsLead").textContent = "classifier scores unavailable"; });
+ort.InferenceSession.create("cnn_busbra.onnx").then(s => { cls = s; })
+  .catch(e => { document.getElementById("clsText").textContent = "Could not load the classifier: " + e.message; });
 
 ort.InferenceSession.create("unet_busbra.onnx").then(s => {
   session = s;
@@ -123,6 +146,15 @@ async function run(img) {
   const t0 = performance.now();
   const input = new ort.Tensor("float32", toInput(img), [1, SIZE, SIZE, 1]);
   const res = await session.run({ [session.inputNames[0]]: input });
+  if (cls) {
+    const c = await cls.run({ [cls.inputNames[0]]: input });
+    const p = c[cls.outputNames[0]].data[0];
+    document.getElementById("clsBar").style.width = `${(100 * p).toFixed(1)}%`;
+    const verdict = p >= clsInfo.threshold ? "looks malignant" : "looks benign";
+    const el = document.getElementById("clsText");
+    el.classList.remove("muted");
+    el.textContent = `P(malignant) = ${p.toFixed(2)}: ${verdict} (threshold ${clsInfo.threshold.toFixed(2)}).`;
+  }
   const prob = res[session.outputNames[0]].data;
   current = { img, prob };
   draw();
