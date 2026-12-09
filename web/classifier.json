@@ -1,11 +1,12 @@
 {
- "threshold": 0.513,
- "test_auc": 0.887,
+ "threshold": 0.312,
+ "test_auc": 0.924,
  "test_auc_95ci": [
-  0.843,
-  0.923
+  0.886,
+  0.956
  ],
- "sensitivity": 0.818,
- "specificity": 0.804,
- "n_test_images": 282
+ "sensitivity": 0.909,
+ "specificity": 0.778,
+ "n_test_images": 282,
+ "input_size": 224
 }

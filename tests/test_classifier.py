@@ -7,7 +7,7 @@ import pytest
 from busbra.classifier import build_cnn
 
 ROOT = Path(__file__).parent.parent
-KERAS = ROOT / "models" / "cnn_busbra.keras"
+KERAS = ROOT / "models" / "cnn_transfer.keras"  # the model exported to the demo
 ONNX = ROOT / "web" / "cnn_busbra.onnx"
 
 
@@ -47,7 +47,19 @@ def test_onnx_matches_keras():
 
     model = tf.keras.models.load_model(KERAS, compile=False)
     session = ort.InferenceSession(str(ONNX))
-    x = np.random.default_rng(0).random((2, 128, 128, 1), dtype=np.float32)
+    n = model.input_shape[1]
+    x = np.random.default_rng(0).random((2, n, n, 1), dtype=np.float32)
     keras_out = model.predict(x, verbose=0)
     onnx_out = session.run(None, {session.get_inputs()[0].name: x})[0]
     assert np.abs(onnx_out - keras_out).max() < 1e-4
+
+
+def test_transfer_model_takes_grayscale_and_gives_one_probability():
+    from busbra.transfer import build_transfer, unfreeze_top
+
+    model, base = build_transfer(img_size=64, weights=None)   # no download in CI
+    out = model.predict(np.random.rand(2, 64, 64, 1).astype(np.float32), verbose=0)
+    assert out.shape == (2, 1) and 0.0 <= out.min() and out.max() <= 1.0
+    frozen = len(model.trainable_weights)
+    unfreeze_top(base, "block6a")
+    assert len(model.trainable_weights) > frozen

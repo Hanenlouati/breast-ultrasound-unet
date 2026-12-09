@@ -1,0 +1,41 @@
+{
+ "selected_run": "F3_top_block4+_lr3e-5",
+ "backbone": "EfficientNetB0 (ImageNet)",
+ "img_size": 224,
+ "params": 4050852,
+ "trainable_params": 3903995,
+ "n_test_images": 282,
+ "n_test_malignant": 88,
+ "test_auc": 0.924,
+ "test_auc_95ci": [
+  0.886,
+  0.956
+ ],
+ "val_auc": 0.904,
+ "at_0.5": {
+  "threshold": 0.5,
+  "accuracy": 0.862,
+  "sensitivity": 0.83,
+  "specificity": 0.876,
+  "f1": 0.789,
+  "confusion": {
+   "tn": 170,
+   "fp": 24,
+   "fn": 15,
+   "tp": 73
+  }
+ },
+ "at_val_youden": {
+  "threshold": 0.312,
+  "accuracy": 0.819,
+  "sensitivity": 0.909,
+  "specificity": 0.778,
+  "f1": 0.758,
+  "confusion": {
+   "tn": 151,
+   "fp": 43,
+   "fn": 8,
+   "tp": 80
+  }
+ }
+}

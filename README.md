@@ -32,19 +32,37 @@ Training stopped early at epoch 32 (best validation Dice 0.87); the small gap be
 
 ## Benign vs malignant: CNN classifier
 
-A second model, a **CNN that predicts whether a tumor looks benign or malignant**. It uses the same images and the same patient-level split. Its layout copies the U-Net encoder (blocks of 2× conv 3×3 + batch norm + ReLU + max-pool, with the number of filters doubling at each block). A small classification head replaces the decoder.
+A second model predicts **whether a tumor looks benign or malignant**. It uses the same images and the same patient-level split as the U-Net. I built it in two steps: first a CNN trained from scratch, to understand over- and underfitting, then **transfer learning** from an ImageNet-pretrained network. The transfer-learning model scored higher on validation, so it replaced the scratch CNN in the demo.
 
-**Test set** (282 images, 88 malignant, used only once at the very end):
+**Test set** (282 images, 88 malignant, used only once per model, at the very end):
 
-| Metric | Value |
-|---|---|
-| AUC | **0.887** (95% CI 0.843–0.923, bootstrap) |
-| Sensitivity (malignant cases found) | 0.82 (72 / 88) |
-| Specificity (benign cases cleared) | 0.80 (156 / 194) |
-| Accuracy | 0.81 |
-| Decision threshold | 0.513, chosen on validation (Youden's J) |
+| | CNN from scratch | **Transfer learning (final)** |
+|---|---|---|
+| Backbone | 5 conv blocks, 16→256 filters | EfficientNetB0 pretrained on ImageNet |
+| Input | 128×128 | 224×224 |
+| Parameters | 1.2 M | 4.05 M (3.9 M fine-tuned) |
+| Validation AUC (used to choose) | 0.796 | **0.904** |
+| **Test AUC** (95% CI, bootstrap) | 0.887 (0.843–0.923) | **0.924 (0.886–0.956)** |
+| Sensitivity (malignant found) | 0.82 (72 / 88) | **0.91 (80 / 88)** |
+| Specificity (benign cleared) | 0.80 (156 / 194) | 0.78 (151 / 194) |
+| Missed cancers | 16 | **8** |
+| Threshold (Youden's J on validation) | 0.513 | 0.312 |
 
-**Final architecture** (1.21 M parameters): 5 blocks with 16 → 32 → 64 → 128 → 256 filters (128×128 → 4×4), then global average pooling → dropout 0.3 → Dense 128 (ReLU) → dropout 0.3 → Dense 1 (sigmoid). The full layer table is in [`reports/classifier/summary.md`](reports/classifier/summary.md).
+**Step 2: transfer learning.** EfficientNetB0 already knows general image features (edges, textures, shapes) from 1.3 M ImageNet photos, so it needs far less data than a network starting from zero. The grayscale image is copied into 3 channels inside the model. Training had two phases:
+1. **Feature extraction:** the backbone was frozen and only the new head (global average pooling → dropout 0.3 → Dense 1, sigmoid) was trained. Val AUC reached only 0.71, so it **underfits**: ImageNet features alone don't separate the classes.
+2. **Fine-tuning:** the top of the backbone was unfrozen and trained with a small learning rate (batch-norm layers stay frozen), with the same augmentation, class weights and early stopping as before. I tried three depths of unfreezing:
+
+| Unfrozen from | Learning rate | Train AUC | Val AUC |
+|---|---|---|---|
+| block 6 | 1e-4 | 0.95 | 0.884 |
+| block 5 | 3e-5 | 0.97 | 0.900 |
+| **block 4** | **3e-5** | **0.98** | **0.904** ← selected |
+
+Unfreezing more of the backbone helped. The train/val gap (~0.07) shows mild overfitting, which early stopping keeps in check. Details: [`reports/transfer/`](reports/transfer/).
+
+### Step 1: CNN from scratch
+
+Its layout copies the U-Net encoder (blocks of 2× conv 3×3 + batch norm + ReLU + max-pool, with the number of filters doubling at each block). A small classification head replaces the decoder. The final architecture has 5 blocks with 16 → 32 → 64 → 128 → 256 filters (128×128 → 4×4), then global average pooling → dropout 0.3 → Dense 128 (ReLU) → dropout 0.3 → Dense 1 (sigmoid), for 1.21 M parameters in total. The full layer table is in [`reports/classifier/summary.md`](reports/classifier/summary.md).
 
 **How it was built.** Regularization was added one step at a time, and each step was checked for over- or underfitting by comparing training and validation curves:
 
@@ -61,15 +79,16 @@ A second model, a **CNN that predicts whether a tumor looks benign or malignant*
 A **random search** (10 configurations, chosen by validation AUC) then tuned depth (3–5 blocks), convolutions per block, dense units, dropout, L2 and learning rate. The winner was the deepest model (5 blocks, like the U-Net encoder plus bottleneck) with moderate dropout (0.3) and a lower learning rate (3e-4). Its train/val gap was only +0.06, so it neither over- nor underfits. Shallow 3-block models all underfit (val AUC ≈ 0.71).
 
 ![Ablation curves](reports/classifier/ablation_curves.png)
-![ROC and confusion matrix](reports/classifier/roc_confusion.png)
+![ROC and confusion matrix, scratch CNN](reports/classifier/roc_confusion.png)
 
 ```bash
-.venv/bin/python scripts/train_classifier.py --stage all --trials 10   # ~3 h on a laptop CPU
-.venv/bin/python scripts/classifier_figures.py                         # figures + summary.md
-.venv/bin/python export_classifier_onnx.py                             # → web/cnn_busbra.onnx
+.venv/bin/python scripts/train_classifier.py --stage all --trials 10   # scratch CNN, ~3 h on a laptop CPU
+.venv/bin/python scripts/classifier_figures.py                         # its figures + summary.md
+.venv/bin/python scripts/train_transfer.py                             # transfer learning, ~1 h (downloads 16 MB ImageNet weights)
+.venv/bin/python export_classifier_onnx.py                             # → web/cnn_busbra.onnx (transfer model)
 ```
 
-The live demo runs both models in the browser: the U-Net draws the outline, and the CNN gives P(malignant) together with the threshold.
+The live demo runs both models in the browser: the U-Net (128×128) draws the outline, and the transfer-learning classifier (224×224) gives P(malignant) together with the threshold.
 
 ## How it works
 
@@ -143,7 +162,7 @@ cd web && python -m http.server 8000         # → http://localhost:8000
 
 ```bash
 uv pip install --python .venv/bin/python pytest onnxruntime mlflow
-.venv/bin/python -m pytest          # 18 tests
+.venv/bin/python -m pytest          # 19 tests
 .venv/bin/mlflow ui                 # → http://localhost:5000
 ```
 

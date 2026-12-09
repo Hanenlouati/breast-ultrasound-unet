@@ -109,7 +109,7 @@ const out = document.getElementById("out");
 const thr = document.getElementById("thr");
 const thrVal = document.getElementById("thrVal");
 let session = null, current = null;  // current = {img, prob (Float32Array SIZE*SIZE)}
-let cls = null, clsInfo = { threshold: 0.5 };  // CNN classifier + its threshold/test scores
+let cls = null, clsInfo = { threshold: 0.5, input_size: SIZE };  // CNN classifier + its threshold/test scores
 
 fetch("classifier.json").then(r => r.json()).then(info => {
   clsInfo = info;
@@ -125,15 +125,15 @@ ort.InferenceSession.create("unet_busbra.onnx").then(s => {
   statusEl.textContent = "Model ready. Choose an image.";
 }).catch(e => { statusEl.textContent = "Could not load the model: " + e.message; });
 
-// Same preprocessing as training: grayscale (ITU-R 601 luma), resize to 128x128, scale to [0, 1].
-function toInput(img) {
+// Same preprocessing as training: grayscale (ITU-R 601 luma), resize to size x size, scale to [0, 1].
+function toInput(img, size = SIZE) {
   const c = document.createElement("canvas");
-  c.width = c.height = SIZE;
+  c.width = c.height = size;
   const ctx = c.getContext("2d", { willReadFrequently: true });
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, 0, 0, SIZE, SIZE);
-  const px = ctx.getImageData(0, 0, SIZE, SIZE).data;
-  const x = new Float32Array(SIZE * SIZE);
+  ctx.drawImage(img, 0, 0, size, size);
+  const px = ctx.getImageData(0, 0, size, size).data;
+  const x = new Float32Array(size * size);
   for (let i = 0; i < x.length; i++) {
     x[i] = Math.round(0.299 * px[4*i] + 0.587 * px[4*i+1] + 0.114 * px[4*i+2]) / 255;
   }
@@ -147,7 +147,9 @@ async function run(img) {
   const input = new ort.Tensor("float32", toInput(img), [1, SIZE, SIZE, 1]);
   const res = await session.run({ [session.inputNames[0]]: input });
   if (cls) {
-    const c = await cls.run({ [cls.inputNames[0]]: input });
+    const n = clsInfo.input_size || SIZE;  // the classifier may use a larger input than the U-Net
+    const clsInput = n === SIZE ? input : new ort.Tensor("float32", toInput(img, n), [1, n, n, 1]);
+    const c = await cls.run({ [cls.inputNames[0]]: clsInput });
     const p = c[cls.outputNames[0]].data[0];
     document.getElementById("clsBar").style.width = `${(100 * p).toFixed(1)}%`;
     const verdict = p >= clsInfo.threshold ? "looks malignant" : "looks benign";
